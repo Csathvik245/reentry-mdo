@@ -130,8 +130,8 @@ def main():
         text.set_color(muted)
 
     fig.tight_layout()
-    fig.savefig('fig3_check.png', facecolor='#fcfcfb')
-    print('wrote fig3_check.png')
+    fig.savefig('figures/fig3_check.png', facecolor='#fcfcfb')
+    print('wrote figures/fig3_check.png')
 
 
 if __name__ == '__main__':

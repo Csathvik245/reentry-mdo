@@ -68,8 +68,12 @@ def eom(t, state, Fv, Fn, M, A_ref, C_D, C_L, burn_time=5.0, rho_fn=None):
 #
 # TODO: these table values need checking against the published 1976 tables.
 
+# US Standard Atmosphere 1976, Table I, geometric altitude. Values checked
+# against the published table (Public Domain Aeronautical Software's
+# transcription, www.pdas.com/bigtables.html); 86 km is log-interpolated
+# between the tabulated 85 and 90 km rows.
 Z_UPPER = [86e3, 90e3, 100e3, 110e3, 120e3, 130e3]        # geometric m
-RHO_UPPER = [6.958e-6, 3.416e-6, 5.604e-7, 9.708e-8, 2.222e-8, 8.152e-9]
+RHO_UPPER = [6.9310e-6, 3.4400e-6, 5.6044e-7, 9.6734e-8, 2.2199e-8, 8.1494e-9]
 
 
 def density(z):
