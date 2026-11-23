@@ -43,68 +43,46 @@ def gravity(h):
     return GRAV0 * (RE_EARTH / (RE_EARTH + h)) ** 2
 
 
-def eom(t, state, Fv, Fn, M, A_ref, C_D, C_L, rho_fn=None):
+def eom(t, state, Fv, Fn, M, A_ref, C_D, C_L, burn_time=5.0, rho_fn=None):
     V, gamma, h, beta = state
+    fv = Fv if t <= burn_time else 0.0   # Table 2: burning time 5 s
+    fn = Fn if t <= burn_time else 0.0
     rho = rho_fn(h) if rho_fn is not None else atmosphere(h)[0]
     g = gravity(h)
     q = 0.5 * rho * V ** 2 * A_ref
     D = q * C_D
     L = q * C_L
-    dV = -(D + Fv) / M - g * np.sin(gamma)
-    dgamma = ((L + Fn) / (M * V)
+    dV = -(D + fv) / M - g * np.sin(gamma)
+    dgamma = ((L + fn) / (M * V)
               - g * np.cos(gamma) / V
               + V / (h + RE_EARTH) * np.cos(gamma))
     dh = V * np.sin(gamma)
     dbeta = V * np.cos(gamma) / (h + RE_EARTH)
     return [dV, dgamma, dh, dbeta]
- 
-if __name__ == "__main__":
-    table = [
-        (0.0,     288.150, 101325.0,  1.225),
-        (11000.0, 216.650, 22632.1,   0.363918),
-        (20000.0, 216.650, 5474.89,   0.0880348),
-        (32000.0, 228.650, 868.019,   0.013225),
-        (47000.0, 270.650, 110.906,   0.00142753),
-        (71000.0, 214.650, 3.95642,   6.4211e-05),
-    ]
-    ok = True
-    for h, T_ref, P_ref, rho_ref in table:
-        rho, T, P = atmosphere_geopotential(h)
-        good = (abs(T - T_ref) < 5e-3 and abs(P / P_ref - 1) < 1e-5
-                and abs(rho / rho_ref - 1) < 1e-4)
-        ok &= good
-        print(f"h={h:7.0f}  T={T:8.3f}  P={P:11.5g}  rho={rho:11.6g}  "
-              f"{'PASS' if good else 'FAIL'}")
-    print("geometric 86 km -> geopotential",
-          f"{R_E * 86000.0 / (R_E + 86000.0):.1f} m")
-    print("ALL PASS" if ok else "SOMETHING FAILED")
 
-RE_EARTH = 6378000.0   # m
-GRAV0 = 9.81           # m/s^2, sea-level gravity
- 
- 
-def gravity(h):
-    return GRAV0 * (RE_EARTH / (RE_EARTH + h)) ** 2
- 
- 
-def eom(t, state, Fv, Fn, M, A_ref, C_D, C_L, rho_fn=None):
-    V, gamma, h, beta = state
-    rho = rho_fn(h) if rho_fn is not None else atmosphere(h)[0]
-    g = gravity(h)
-    q = 0.5 * rho * V ** 2 * A_ref
-    D = q * C_D
-    L = q * C_L
-    dV = -(D + Fv) / M - g * np.sin(gamma)
-    dgamma = ((L + Fn) / (M * V)
-              - g * np.cos(gamma) / V
-              + V / (h + RE_EARTH) * np.cos(gamma))
-    dh = V * np.sin(gamma)
-    dbeta = V * np.cos(gamma) / (h + RE_EARTH)
-    return [dV, dgamma, dh, dbeta]
- 
- 
+
+# --- US Standard Atmosphere 1976 above 86 km -------------------------------
+# The lapse-rate formulation stops at 86 km geometric; above that the standard
+# uses a different formulation, so interpolate the published density table in
+# log(rho) against geometric altitude.
+#
+# TODO: these table values need checking against the published 1976 tables.
+
+Z_UPPER = [86e3, 90e3, 100e3, 110e3, 120e3, 130e3]        # geometric m
+RHO_UPPER = [6.958e-6, 3.416e-6, 5.604e-7, 9.708e-8, 2.222e-8, 8.152e-9]
+
+
+def density(z):
+    """Free-stream density [kg/m^3] at geometric altitude z [m], 0 to 130 km."""
+    if z <= 86e3:
+        return atmosphere(z)[0]
+    if z > Z_UPPER[-1]:
+        raise ValueError(f"z = {z:.0f} m is above the tabulated 130 km")
+    return float(np.exp(np.interp(z, Z_UPPER, np.log(RHO_UPPER))))
+
+
 if __name__ == "__main__":
-    # published values, geopotential altitude: h, T, P, rho
+    # published US Standard Atmosphere 1976, geopotential altitude
     table = [
         (0.0,     288.150, 101325.0,  1.225),
         (11000.0, 216.650, 22632.1,   0.363918),
@@ -123,11 +101,24 @@ if __name__ == "__main__":
               f"{'PASS' if good else 'FAIL'}")
     print("geometric 86 km -> geopotential",
           f"{R_E * 86000.0 / (R_E + 86000.0):.1f} m")
-    print("ALL PASS" if ok else "SOMETHING FAILED")
- 
+
+    # equations of motion: circular orbit must give gamma_dot = 0
     h0 = 80000.0
     Vc = (gravity(h0) * (RE_EARTH + h0)) ** 0.5
-    dV, dg, dh, db = eom(0.0, [Vc, 0.0, h0, 0.0], 0.0, 0.0, 7500.0, 78.54, 6.14, 0.0)
-    print(f"circular check: gamma_dot={dg:.3e} (want ~0), h_dot={dh:.3e}, "
-          f"beta_dot={db:.4e} (want {Vc / (RE_EARTH + h0):.4e}), V_dot={dV:.3f} (drag only, <0)")
- 
+    dV, dg, dh, db = eom(0.0, [Vc, 0.0, h0, 0.0], 0.0, 0.0,
+                         7500.0, 78.54, 6.14, 0.0, rho_fn=lambda z: 0.0)
+    good = abs(dg) < 1e-12
+    ok &= good
+    print(f"circular orbit: gamma_dot={dg:.3e}  {'PASS' if good else 'FAIL'}")
+
+    # thrust must switch off after the 5 s burn
+    on = eom(0.0, [7900.0, -0.02, 100000.0, 0.0], 146000.0, 2400.0,
+             7500.0, 78.54, 6.14, 0.0, rho_fn=lambda z: 0.0)[0]
+    off = eom(500.0, [7900.0, -0.02, 100000.0, 0.0], 146000.0, 2400.0,
+              7500.0, 78.54, 6.14, 0.0, rho_fn=lambda z: 0.0)[0]
+    good = abs(on - off) > 1.0
+    ok &= good
+    print(f"burn ends at 5 s: dV/dt {on:.3f} -> {off:.3f}  "
+          f"{'PASS' if good else 'FAIL'}")
+
+    print("ALL PASS" if ok else "SOMETHING FAILED")
