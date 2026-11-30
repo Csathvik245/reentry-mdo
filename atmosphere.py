@@ -34,7 +34,11 @@ def atmosphere_geopotential(h):
  
 def atmosphere(z):
     """(rho, T, P) at geometric altitude z [m]."""
-    return atmosphere_geopotential(R_E * z / (R_E + z))
+    # 86 km geometric is the ceiling of the lapse-rate model and is the exact
+    # preimage of H_MAX, so clamp float overshoot right at that seam.
+    return atmosphere_geopotential(min(R_E * z / (R_E + z), H_MAX))
+
+
 RE_EARTH = 6378000.0   # m
 GRAV0 = 9.81           # m/s^2, sea-level gravity
 
@@ -66,22 +70,31 @@ def eom(t, state, Fv, Fn, M, A_ref, C_D, C_L, burn_time=5.0, rho_fn=None):
 # uses a different formulation, so interpolate the published density table in
 # log(rho) against geometric altitude.
 #
-# TODO: these table values need checking against the published 1976 tables.
-
-# US Standard Atmosphere 1976, Table I, geometric altitude. Values checked
-# against the published table (Public Domain Aeronautical Software's
-# transcription, www.pdas.com/bigtables.html); 86 km is log-interpolated
-# between the tabulated 85 and 90 km rows.
+# US Standard Atmosphere 1976, Table I, geometric altitude. Checked against
+# the published table (Public Domain Aeronautical Software's transcription,
+# www.pdas.com/bigtables.html), which tabulates every 5 km and so has no
+# 86 km row. The 86 km entry is not interpolated from the 85 and 90 km rows:
+# the profile is not log-linear across that interval, and doing so leaves a
+# 0.4% step at the seam. It is the lapse-rate model's own value at its
+# ceiling, which the test block below checks the two branches agree on.
 Z_UPPER = [86e3, 90e3, 100e3, 110e3, 120e3, 130e3]        # geometric m
-RHO_UPPER = [6.9310e-6, 3.4400e-6, 5.6044e-7, 9.6734e-8, 2.2199e-8, 8.1494e-9]
+RHO_UPPER = [6.9579e-6, 3.4400e-6, 5.6044e-7, 9.6734e-8, 2.2199e-8, 8.1494e-9]
 
 
 def density(z):
     """Free-stream density [kg/m^3] at geometric altitude z [m], 0 to 130 km."""
-    if z <= 86e3:
+    # Strict <, because 86 km geometric maps to exactly the 84852 m
+    # geopotential ceiling of the lapse-rate model; at 86 km the table below
+    # returns the same value anyway, so the two branches agree at the seam.
+    if z < 86e3:
         return atmosphere(z)[0]
     if z > Z_UPPER[-1]:
-        raise ValueError(f"z = {z:.0f} m is above the tabulated 130 km")
+        # Above the table, continue with the scale height implied by its top
+        # two rows (about 10 km). Density here is below 1e-8 kg/m^3, so this
+        # only exists to keep a solver that overshoots 130 km from raising;
+        # it carries no physical weight.
+        H = (Z_UPPER[-1] - Z_UPPER[-2]) / np.log(RHO_UPPER[-2] / RHO_UPPER[-1])
+        return float(RHO_UPPER[-1] * np.exp(-(z - Z_UPPER[-1]) / H))
     return float(np.exp(np.interp(z, Z_UPPER, np.log(RHO_UPPER))))
 
 
